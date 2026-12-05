@@ -179,6 +179,9 @@ func _check_main_scene_override() -> void:
 	var web_scene: String = project.get_value("application", "run/main_scene.web", "")
 	_expect(web_scene == SCENE_PATH, "run/main_scene.web is %s" % web_scene)
 	_expect(ProjectSettings.get_setting("application/run/main_scene") == "uid://bbva2sy5g66ek", "desktop resolves another main scene")
+	# The web renders with Mobile on WebGPU; desktop and VR keep Forward+.
+	_expect(project.get_value("rendering", "renderer/rendering_method.web", "") == "mobile", "the web renderer is not Mobile")
+	_expect(project.get_value("rendering", "renderer/rendering_method", "forward_plus") == "forward_plus", "the desktop renderer changed")
 
 
 func _state_frame(p_packet: Script, p_gid: int) -> PackedByteArray:
