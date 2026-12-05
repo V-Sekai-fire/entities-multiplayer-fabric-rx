@@ -60,6 +60,17 @@ jobs:
           mkdir -p build
           "$GODOT" --headless --path . --export-pack "$PRESET" build/cube_sandbox.pck
           strings build/cube_sandbox.pck | grep -q 'res://cube_sandbox/cube_sandbox.gd'
+      # The pack alone, outside the project: every cube sandbox script must be in it and load.
+      # The V-Sekai autoloads are not in this pack and fail to load; that is known and not fatal.
+      - name: The cube sandbox runs from the web pack alone
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$GODOT" --headless --main-pack "$GITHUB_WORKSPACE/build/cube_sandbox.pck" --quit-after 30 \
+            res://cube_sandbox/cube_sandbox.tscn > pack_run.log 2>&1
+          if grep -n 'res://cube_sandbox/' pack_run.log; then
+            echo "::error::the cube sandbox printed an error when run from the web pack"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: cube-sandbox-pck

@@ -15,6 +15,24 @@ const FRAMES_MAX := 120
 
 var _problems := PackedStringArray()
 var _checks := 0
+var _logger := ScriptErrorLogger.new()
+
+
+## A script error inside the scene fails the run even when the cubes still come out right.
+class ScriptErrorLogger extends Logger:
+	var errors := PackedStringArray()
+	var _mutex := Mutex.new()
+
+	func _log_error(_function: String, p_file: String, p_line: int, p_code: String, p_rationale: String,
+			_editor_notify: bool, p_error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if p_error_type != ERROR_TYPE_SCRIPT:
+			return
+		_mutex.lock()
+		errors.append("script error %s %s (%s:%d)" % [p_code, p_rationale, p_file, p_line])
+		_mutex.unlock()
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
 
 
 func _initialize() -> void:
@@ -178,6 +196,7 @@ func _state_frame(p_packet: Script, p_gid: int) -> PackedByteArray:
 
 
 func _check_scene_draws_cubes(p_packet: Script, p_scene: PackedScene) -> void:
+	OS.add_logger(_logger)
 	var sandbox := p_scene.instantiate()
 	sandbox.set("autostart", false)
 	var transport := FakeTransport.new()
@@ -203,6 +222,8 @@ func _check_scene_draws_cubes(p_packet: Script, p_scene: PackedScene) -> void:
 	var third: Node3D = cubes.get("%d:3" % ZONE)
 	_expect(third != null and third.position.is_equal_approx(Vector3(0.3, 0.09, -0.15)), "scene: cube 3 is not at its pose")
 	sandbox.queue_free()
+	OS.remove_logger(_logger)
+	_problems.append_array(_logger.errors)
 
 
 func _argument(p_prefix: String, p_default: String) -> String:
