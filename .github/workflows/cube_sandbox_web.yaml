@@ -28,9 +28,10 @@ env:
   WEB_TEMPLATE_REPOSITORY: V-Sekai-fire/entities-zone
   WEB_TEMPLATE_ASSET: godot.web.template_release.double.wasm32.nothreads.zip
   # A run of entities-godot#168's web template workflow, built from main without the http3 fix: it
-  # proves the export, not the connection. Empty while no run has produced the artifact.
+  # proves the export, not the connection: it has no http3 module, so no WebTransportPeer.
   WEB_TEMPLATE_PREVIEW_REPOSITORY: V-Sekai-fire/entities-godot
-  WEB_TEMPLATE_PREVIEW_RUN: ""
+  WEB_TEMPLATE_PREVIEW_RUN: "47559611579"
+  WEB_TEMPLATE_PREVIEW_SHA256: 9ba19adb07ccbfd5b2f8e2fdc63d7794593b22f44e6608738aebb2279b24f1c1
   WEB_TEMPLATE_PREVIEW_ARTIFACT: web-template-nothreads-double
   PRESET: CubeSandboxWeb
 
@@ -106,6 +107,7 @@ jobs:
             echo "source=release" >> "$GITHUB_OUTPUT"
           else
             gh run download "$WEB_TEMPLATE_PREVIEW_RUN" -R "$WEB_TEMPLATE_PREVIEW_REPOSITORY" -n "$WEB_TEMPLATE_PREVIEW_ARTIFACT"
+            echo "$WEB_TEMPLATE_PREVIEW_SHA256  $WEB_TEMPLATE_ASSET" | sha256sum -c -
             echo "source=preview" >> "$GITHUB_OUTPUT"
           fi
           cat ./*.build-info.txt 2>/dev/null || true
