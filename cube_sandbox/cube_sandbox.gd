@@ -74,6 +74,8 @@ func cube_nodes() -> Dictionary:
 
 func _show(p_text: String) -> void:
 	_status.text = p_text
+	if not p_text.is_empty():
+		print("cube sandbox: ", p_text)
 
 
 # A manual ?cert= pin wins; otherwise the leaf hash is fetched every attempt, since a redeploy rotates it.

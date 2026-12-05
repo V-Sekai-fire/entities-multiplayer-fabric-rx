@@ -62,6 +62,8 @@ jobs:
         run: '"$GODOT" --headless --path . --import'
       - name: Decoder against the golden vectors, and the scene draws sixteen cubes
         run: '"$GODOT" --headless --path . --script res://tests/cube_sandbox/cube_sandbox_test.gd -- --golden="$RUNNER_TEMP/golden"'
+      - name: The web project, without the V-Sekai autoloads
+        run: bash .github/scripts/cube_sandbox_web_project.sh
       - name: The web pack holds the cube sandbox
         run: |
           mkdir -p build
@@ -73,8 +75,8 @@ jobs:
         run: |
           "$GODOT" --headless --main-pack "$GITHUB_WORKSPACE/build/cube_sandbox.pck" --quit-after 30 \
             res://cube_sandbox/cube_sandbox.tscn > pack_run.log 2>&1
-          if grep -n -e 'res://cube_sandbox/' -e 'autoload' pack_run.log; then
-            echo "::error::the web pack printed a cube sandbox or autoload error"
+          if grep -n -e 'res://cube_sandbox/' -e 'autoload' -e 'SCRIPT ERROR' pack_run.log; then
+            echo "::error::the web pack printed a script, cube sandbox or autoload error"
             exit 1
           fi
       - uses: actions/upload-artifact@v7
@@ -114,6 +116,8 @@ jobs:
         run: |
           sed -i "/^name=\"$PRESET\"/,/^\[preset\.[0-9]*\]\$/ s|^custom_template/release=\"\"|custom_template/release=\"$WEB_TEMPLATE\"|" export_presets.cfg
           grep -q "custom_template/release=\"$WEB_TEMPLATE\"" export_presets.cfg
+      - name: The web project, without the V-Sekai autoloads
+        run: bash .github/scripts/cube_sandbox_web_project.sh
       - name: Import
         run: '"$GODOT" --headless --path . --import'
       - name: Export
