@@ -1,0 +1,144 @@
+name: cube sandbox web
+
+# The cube sandbox: tested headless on the desktop editor, exported for the web, and published to
+# GitHub Pages from main only. A pull request builds and tests and uploads the export; it never deploys.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  ENGINE_RELEASE: v0.0.0-20261113200510-2bb0aa62247c
+  GODOT_BIN: godot.linuxbsd.editor.double.x86_64
+  # contract-entity-packet holds the wire's golden vectors; the test reads them, never a copy.
+  GOLDEN_COMMIT: 7fa164b66cc9d3f4d74eae7554e50069a57a02f2
+  # Empty until entities-zone publishes the web export template; the web export job waits for it.
+  WEB_TEMPLATE_RELEASE: ""
+  WEB_TEMPLATE_ASSET: ""
+  PRESET: CubeSandboxWeb
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      web_template_release: ${{ steps.gate.outputs.web_template_release }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: The double-precision editor of the engine release
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/V-Sekai-fire/entities-zone/releases/download/$ENGINE_RELEASE"
+          curl -sSfL -O "$base/$GODOT_BIN" -O "$base/libfdb_c.so" -O "$base/SHA256SUMS"
+          grep -E "  ($GODOT_BIN|libfdb_c\.so)\$" SHA256SUMS | sha256sum -c -
+          chmod +x "$GODOT_BIN"
+          echo "GODOT=$RUNNER_TEMP/$GODOT_BIN" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: The golden vectors at the pinned contract commit
+        run: |
+          mkdir -p "$RUNNER_TEMP/golden" && cd "$RUNNER_TEMP/golden"
+          base="https://raw.githubusercontent.com/V-Sekai-fire/contract-entity-packet/$GOLDEN_COMMIT"
+          for file in packet_golden_full.csv prop_payload_golden.csv heartbeat_golden.csv; do
+            curl -sSfL -O "$base/$file"
+          done
+      - name: Import
+        run: '"$GODOT" --headless --path . --import'
+      - name: Decoder against the golden vectors, and the scene draws sixteen cubes
+        run: '"$GODOT" --headless --path . --script res://tests/cube_sandbox/cube_sandbox_test.gd -- --golden="$RUNNER_TEMP/golden"'
+      - name: The web pack holds the cube sandbox
+        run: |
+          mkdir -p build
+          "$GODOT" --headless --path . --export-pack "$PRESET" build/cube_sandbox.pck
+          strings build/cube_sandbox.pck | grep -q 'res://cube_sandbox/cube_sandbox.gd'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cube-sandbox-pck
+          path: build/cube_sandbox.pck
+      - id: gate
+        run: echo "web_template_release=$WEB_TEMPLATE_RELEASE" >> "$GITHUB_OUTPUT"
+
+  export-web:
+    needs: test
+    if: needs.test.outputs.web_template_release != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: The editor and the web export template of the engine
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/V-Sekai-fire/entities-zone/releases/download/$ENGINE_RELEASE"
+          curl -sSfL -O "$base/$GODOT_BIN" -O "$base/libfdb_c.so" -O "$base/SHA256SUMS"
+          grep -E "  ($GODOT_BIN|libfdb_c\.so)\$" SHA256SUMS | sha256sum -c -
+          chmod +x "$GODOT_BIN"
+          echo "GODOT=$RUNNER_TEMP/$GODOT_BIN" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          mkdir -p template && cd template
+          template_base="https://github.com/V-Sekai-fire/entities-zone/releases/download/$WEB_TEMPLATE_RELEASE"
+          curl -sSfL -O "$template_base/$WEB_TEMPLATE_ASSET" -O "$template_base/SHA256SUMS"
+          grep "  $WEB_TEMPLATE_ASSET\$" SHA256SUMS | sha256sum -c -
+          echo "WEB_TEMPLATE=$RUNNER_TEMP/template/$WEB_TEMPLATE_ASSET" >> "$GITHUB_ENV"
+      - name: Point the preset at the template
+        run: |
+          sed -i "/^name=\"$PRESET\"/,/^\[preset\.[0-9]*\]\$/ s|^custom_template/release=\"\"|custom_template/release=\"$WEB_TEMPLATE\"|" export_presets.cfg
+          grep -q "custom_template/release=\"$WEB_TEMPLATE\"" export_presets.cfg
+      - name: Import
+        run: '"$GODOT" --headless --path . --import'
+      - name: Export
+        run: |
+          mkdir -p build/web
+          "$GODOT" --headless --path . --export-release "$PRESET" build/web/index.html
+          test -s build/web/index.html && test -s build/web/index.pck && test -s build/web/index.wasm
+      # Off-live play on the desk: the export with no server host, so it goes only where ?gw= says.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cube-sandbox-web
+          path: build/web
+
+  deploy:
+    needs: export-web
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: cube-sandbox-web
+          path: site
+      # The export holds no server address. A page without one must never reach production, so an
+      # empty or malformed variable stops the publish here and the last good deploy stays.
+      - name: Inject the server address into the page
+        env:
+          SERVER_HOST: ${{ vars.CUBE_SANDBOX_SERVER_HOST }}
+        run: |
+          if ! printf '%s' "$SERVER_HOST" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$'; then
+            echo "::error::Set the variable CUBE_SANDBOX_SERVER_HOST to the server host name."
+            exit 1
+          fi
+          sed -i "s|<meta name=\"hidama-server\" content=\"\" />|<meta name=\"hidama-server\" content=\"$SERVER_HOST\" />|" site/index.html
+          grep -q "name=\"hidama-server\" content=\"$SERVER_HOST\"" site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
