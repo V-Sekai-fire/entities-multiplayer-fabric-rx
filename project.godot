@@ -21,11 +21,12 @@ run/main_scene="uid://bbva2sy5g66ek"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="vsk_game"
 config/project_settings_override="user://config.cfg"
-config/features=PackedStringArray("4.8", "Forward Plus")
+config/features=PackedStringArray("4.8", "Double Precision", "Forward Plus")
 boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/stretch_mode=0
 boot_splash/image="uid://dy5smxmxgkbt0"
 config/icon="uid://ddmrcblnd4y4v"
+run/main_scene.web="res://cube_sandbox/cube_sandbox.tscn"
 
 [assets]
 

@@ -1,0 +1,190 @@
+name: cube sandbox web
+
+# The cube sandbox: tested headless on the desktop editor, exported for the web, and published to
+# GitHub Pages from main only. A pull request builds and tests and uploads the export; it never deploys.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  ENGINE_RELEASE: v0.0.0-20261113200510-2bb0aa62247c
+  GODOT_BIN: godot.linuxbsd.editor.double.x86_64
+  # contract-entity-packet holds the wire's golden vectors; the test reads them, never a copy.
+  GOLDEN_COMMIT: 7fa164b66cc9d3f4d74eae7554e50069a57a02f2
+  # The release that holds the web template with WebTransport. Set it, and the export uses it and main
+  # deploys; empty, the export uses the preview template below and nothing deploys.
+  WEB_TEMPLATE_RELEASE: ""
+  WEB_TEMPLATE_REPOSITORY: V-Sekai-fire/entities-zone
+  WEB_TEMPLATE_ASSET: godot.web.template_release.double.wasm32.nothreads.zip
+  # A run of entities-godot#168's web template workflow, built from main without the http3 fix: it
+  # proves the export, not the connection: it has no http3 module, so no WebTransportPeer.
+  WEB_TEMPLATE_PREVIEW_REPOSITORY: V-Sekai-fire/entities-godot
+  WEB_TEMPLATE_PREVIEW_RUN: "47559611579"
+  WEB_TEMPLATE_PREVIEW_SHA256: 9ba19adb07ccbfd5b2f8e2fdc63d7794593b22f44e6608738aebb2279b24f1c1
+  WEB_TEMPLATE_PREVIEW_ARTIFACT: web-template-nothreads-double
+  PRESET: CubeSandboxWeb
+
+jobs:
+  # A job's `if` cannot read env, so this job says whether any web template is named.
+  template-gate:
+    runs-on: ubuntu-24.04
+    outputs:
+      available: ${{ steps.gate.outputs.available }}
+    steps:
+      - id: gate
+        run: echo "available=${{ env.WEB_TEMPLATE_RELEASE != '' || env.WEB_TEMPLATE_PREVIEW_RUN != '' }}" >> "$GITHUB_OUTPUT"
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: The double-precision editor of the engine release
+        run: bash .github/scripts/cube_sandbox_editor.sh
+      - name: The golden vectors at the pinned contract commit
+        run: |
+          mkdir -p "$RUNNER_TEMP/golden" && cd "$RUNNER_TEMP/golden"
+          base="https://raw.githubusercontent.com/V-Sekai-fire/contract-entity-packet/$GOLDEN_COMMIT"
+          for file in packet_golden_full.csv prop_payload_golden.csv heartbeat_golden.csv; do
+            curl -sSfL -O "$base/$file"
+          done
+      - name: Import
+        run: '"$GODOT" --headless --path . --import'
+      - name: Decoder against the golden vectors, and the scene draws sixteen cubes
+        run: '"$GODOT" --headless --path . --script res://tests/cube_sandbox/cube_sandbox_test.gd -- --golden="$RUNNER_TEMP/golden"'
+      - name: The web project, without the V-Sekai autoloads
+        run: bash .github/scripts/cube_sandbox_web_project.sh
+      - name: The web pack holds the cube sandbox
+        run: |
+          mkdir -p build
+          "$GODOT" --headless --path . --export-pack "$PRESET" build/cube_sandbox.pck
+          strings build/cube_sandbox.pck | grep -q 'res://cube_sandbox/cube_sandbox.gd'
+      # The pack alone, outside the project: every cube sandbox script loads, and no autoload is tried.
+      - name: The cube sandbox runs from the web pack alone
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$GODOT" --headless --main-pack "$GITHUB_WORKSPACE/build/cube_sandbox.pck" --quit-after 30 \
+            res://cube_sandbox/cube_sandbox.tscn > pack_run.log 2>&1
+          if grep -n -e 'res://cube_sandbox/' -e 'autoload' -e 'SCRIPT ERROR' pack_run.log; then
+            echo "::error::the web pack printed a script, cube sandbox or autoload error"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cube-sandbox-pck
+          path: build/cube_sandbox.pck
+
+  export-web:
+    needs: template-gate
+    if: needs.template-gate.outputs.available == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      template_source: ${{ steps.template.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: The double-precision editor of the engine release
+        run: bash .github/scripts/cube_sandbox_editor.sh
+      - name: The web export template
+        id: template
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/template" && cd "$RUNNER_TEMP/template"
+          if [ -n "$WEB_TEMPLATE_RELEASE" ]; then
+            gh release download "$WEB_TEMPLATE_RELEASE" -R "$WEB_TEMPLATE_REPOSITORY" -p "$WEB_TEMPLATE_ASSET"
+            echo "source=release" >> "$GITHUB_OUTPUT"
+          else
+            gh run download "$WEB_TEMPLATE_PREVIEW_RUN" -R "$WEB_TEMPLATE_PREVIEW_REPOSITORY" -n "$WEB_TEMPLATE_PREVIEW_ARTIFACT"
+            echo "$WEB_TEMPLATE_PREVIEW_SHA256  $WEB_TEMPLATE_ASSET" | sha256sum -c -
+            echo "source=preview" >> "$GITHUB_OUTPUT"
+          fi
+          cat ./*.build-info.txt 2>/dev/null || true
+          sha256sum "$WEB_TEMPLATE_ASSET"
+          mv "$WEB_TEMPLATE_ASSET" web_nothreads_release.zip
+          echo "WEB_TEMPLATE=$RUNNER_TEMP/template/web_nothreads_release.zip" >> "$GITHUB_ENV"
+      - name: Point the preset at the template
+        run: |
+          sed -i "/^name=\"$PRESET\"/,/^\[preset\.[0-9]*\]\$/ s|^custom_template/release=\"\"|custom_template/release=\"$WEB_TEMPLATE\"|" export_presets.cfg
+          grep -q "custom_template/release=\"$WEB_TEMPLATE\"" export_presets.cfg
+      - name: The web project, without the V-Sekai autoloads
+        run: bash .github/scripts/cube_sandbox_web_project.sh
+      - name: Import
+        run: '"$GODOT" --headless --path . --import'
+      - name: Export
+        run: |
+          mkdir -p build/web
+          "$GODOT" --headless --path . --export-release "$PRESET" build/web/index.html
+          test -s build/web/index.html && test -s build/web/index.pck && test -s build/web/index.wasm
+      # Headless Chrome opens the export with no server: the web start scene must be the cube sandbox,
+      # which says no server is set, and no autoload may be tried.
+      - name: The export starts the cube sandbox in a browser
+        run: |
+          python3 -m http.server 8060 --bind 127.0.0.1 --directory build/web > /dev/null 2>&1 &
+          sleep 1
+          timeout 60 google-chrome --headless=new --no-sandbox --no-first-run --enable-logging=stderr --v=0 \
+            --use-angle=swiftshader --enable-unsafe-swiftshader --user-data-dir="$RUNNER_TEMP/chrome" \
+            http://127.0.0.1:8060/index.html 2> "$RUNNER_TEMP/chrome.log" || true
+          grep 'CONSOLE' "$RUNNER_TEMP/chrome.log" || true
+          if ! grep -q 'cube sandbox: No server address is set' "$RUNNER_TEMP/chrome.log"; then
+            echo "::error::the web export did not start the cube sandbox"
+            exit 1
+          fi
+          if grep 'CONSOLE' "$RUNNER_TEMP/chrome.log" | grep -i 'autoload'; then
+            echo "::error::the web export tried an autoload"
+            exit 1
+          fi
+      # Off-live play on the desk: the export with no server host, so it goes only where ?gw= says.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cube-sandbox-web
+          path: build/web
+
+  deploy:
+    needs: [test, export-web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.export-web.outputs.template_source == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: cube-sandbox-web
+          path: site
+      # The export holds no server address. A page without one must never reach production, so an
+      # empty or malformed variable stops the publish here and the last good deploy stays.
+      - name: Inject the server address into the page
+        env:
+          SERVER_HOST: ${{ vars.CUBE_SANDBOX_SERVER_HOST }}
+        run: |
+          if ! printf '%s' "$SERVER_HOST" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$'; then
+            echo "::error::Set the variable CUBE_SANDBOX_SERVER_HOST to the server host name."
+            exit 1
+          fi
+          sed -i "s|<meta name=\"hidama-server\" content=\"\" />|<meta name=\"hidama-server\" content=\"$SERVER_HOST\" />|" site/index.html
+          grep -q "name=\"hidama-server\" content=\"$SERVER_HOST\"" site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
