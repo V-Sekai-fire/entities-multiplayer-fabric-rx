@@ -129,20 +129,27 @@ jobs:
           test -s build/web/index.html && test -s build/web/index.pck && test -s build/web/index.wasm
       # Headless Chrome opens the export with no server: the web start scene must be the cube sandbox,
       # which says no server is set, and no autoload may be tried.
-      - name: The export starts the cube sandbox in a browser
+      - name: The export starts the cube sandbox in a browser with WebGPU
         run: |
-          python3 -m http.server 8060 --bind 127.0.0.1 --directory build/web > /dev/null 2>&1 &
-          sleep 1
-          timeout 60 google-chrome --headless=new --no-sandbox --no-first-run --enable-logging=stderr --v=0 \
-            --use-angle=swiftshader --enable-unsafe-swiftshader --user-data-dir="$RUNNER_TEMP/chrome" \
-            http://127.0.0.1:8060/index.html 2> "$RUNNER_TEMP/chrome.log" || true
-          grep 'CONSOLE' "$RUNNER_TEMP/chrome.log" || true
-          if ! grep -q 'cube sandbox: No server address is set' "$RUNNER_TEMP/chrome.log"; then
+          bash .github/scripts/cube_sandbox_browser.sh "$RUNNER_TEMP/supported.log" --enable-unsafe-webgpu
+          if ! grep -q 'cube sandbox: No server address is set' "$RUNNER_TEMP/supported.log"; then
             echo "::error::the web export did not start the cube sandbox"
             exit 1
           fi
-          if grep 'CONSOLE' "$RUNNER_TEMP/chrome.log" | grep -i 'autoload'; then
+          if grep -i 'autoload' "$RUNNER_TEMP/supported.log"; then
             echo "::error::the web export tried an autoload"
+            exit 1
+          fi
+      # Without WebGPU the page must say which browsers work, and the engine must not start.
+      - name: The export names the browsers that work when WebGPU is missing
+        run: |
+          bash .github/scripts/cube_sandbox_browser.sh "$RUNNER_TEMP/unsupported.log" --disable-blink-features=WebGPU
+          if ! grep -q 'This demo needs Chrome, Edge or Safari on iPad, with WebGPU.' "$RUNNER_TEMP/unsupported.log"; then
+            echo "::error::the page did not name the browsers that work"
+            exit 1
+          fi
+          if grep 'Godot Engine v' "$RUNNER_TEMP/unsupported.log"; then
+            echo "::error::the engine started without WebGPU"
             exit 1
           fi
       # Off-live play on the desk: the export with no server host, so it goes only where ?gw= says.
