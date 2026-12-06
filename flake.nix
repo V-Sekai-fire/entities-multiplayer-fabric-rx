@@ -263,18 +263,77 @@
 
       # The template build depends on the engine only, so a client commit does not rebuild it. This
       # links its files and records the client version beside them.
-      windowsTemplateRelease =
-        pkgs.runCommand "fabric-rx-windows-template-x86_64-double-${lib.removePrefix "v" clientVersion}"
+      mkTemplateRelease =
+        name: template:
+        pkgs.runCommand "fabric-rx-${name}-${lib.removePrefix "v" clientVersion}"
           { version = lib.removePrefix "v" clientVersion; }
           ''
             mkdir -p "$out"
-            for file in ${windowsTemplate}/*; do
+            for file in ${template}/*; do
               ln -s "$file" "$out/$(basename "$file")"
             done
             rm "$out/build-info.txt"
-            { cat ${windowsTemplate}/build-info.txt; echo "client: ${clientVersion}"; } > "$out/build-info.txt"
+            { cat ${template}/build-info.txt; echo "client: ${clientVersion}"; } > "$out/build-info.txt"
             echo "${clientVersion}" > "$out/client-version.txt"
           '';
+
+      # The WebGPU driver compiles with emscripten's emdawnwebgpu port, which emcc would download during
+      # the build. The version and hash are those that nixpkgs' emscripten pins in
+      # tools/ports/emdawnwebgpu.py.
+      emdawnwebgpuVersion = "v20260423.175430";
+      emdawnwebgpuUrl = "https://github.com/google/dawn/releases/download/${emdawnwebgpuVersion}/emdawnwebgpu_pkg-${emdawnwebgpuVersion}.zip";
+      emdawnwebgpu = pkgs.fetchurl {
+        url = emdawnwebgpuUrl;
+        sha512 = "42784f70b67197c614322f9fabb0f1dc64228a0de10e88f99941fa9d29bee9ad6683f4651d4eefd5a7a9fbd1f976eb522b190b683219ed1793e9b531c602ffa6";
+      };
+
+      # Without threads, because a static page host cannot send the COOP/COEP headers that threads need.
+      # The renderer is WebGPU, and WebXR runs on it.
+      webTemplateBuild =
+        let
+          sconsFlags = [
+            "platform=web"
+            "target=template_release"
+            "threads=no"
+            "production=yes"
+            "webgpu=yes"
+          ];
+        in
+        mkEngineBuild {
+          pname = "godot-web-template-nothreads-webgpu";
+          inherit sconsFlags;
+          nativeBuildInputs = [
+            pkgs.emscripten
+            pkgs.unzip
+          ];
+          # The store cache is read only, and emcc writes the libraries it builds on demand. The port is
+          # unpacked with the marker emcc writes, so emcc takes it as already fetched.
+          preBuild = ''
+            cp -r --no-preserve=mode ${pkgs.emscripten}/share/emscripten/cache "$TMPDIR/emscripten-cache"
+            export EM_CACHE="$TMPDIR/emscripten-cache"
+            mkdir -p "$EM_CACHE/ports/emdawnwebgpu"
+            unzip -q ${emdawnwebgpu} -d "$EM_CACHE/ports/emdawnwebgpu"
+            echo "${emdawnwebgpuUrl}" > "$EM_CACHE/ports/emdawnwebgpu/.emscripten_url"
+            emcc --version | head -n 1 | tee "$TMPDIR/cc-version"
+          '';
+          doCheck = true;
+          checkPhase = ''
+            runHook preCheck
+            ${webTemplateMarkers} bin/godot.web.template_release.double.wasm32.nothreads.zip
+            runHook postCheck
+          '';
+          # The name the editor looks for in its export templates folder.
+          installPhase = ''
+            runHook preInstall
+            install -Dm644 bin/godot.web.template_release.double.wasm32.nothreads.zip "$out/web_nothreads_release.zip"
+            {
+              ${buildInfo sconsFlags}
+              echo "compiler: $(cat "$TMPDIR/cc-version")"
+              echo "renderer: WebGPU (emdawnwebgpu ${emdawnwebgpuVersion}); JSPI: yes"
+            } > "$out/build-info.txt"
+            runHook postInstall
+          '';
+        };
 
       # The web template must hold the WebGPU driver and JSPI, which that driver needs. scons only warns
       # about an option it does not know, and the web platform falls back to WebGL 2 by itself, so the
@@ -306,7 +365,8 @@
     in
     {
       packages.${system} = {
-        windows-template-x86_64-double = windowsTemplateRelease;
+        windows-template-x86_64-double = mkTemplateRelease "windows-template-x86_64-double" windowsTemplate;
+        web-template-nothreads-double-webgpu = mkTemplateRelease "web-template-nothreads-double-webgpu" webTemplateBuild;
         foundationdb-client = fdbClient;
 
       };
