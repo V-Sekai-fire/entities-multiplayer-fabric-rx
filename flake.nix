@@ -23,8 +23,7 @@
       lib = pkgs.lib;
 
       engineTag = "v0.0.0-20261113200510-2bb0aa62247c";
-      # Planted control: a commit that is not the tag's. engine-pin must refuse it.
-      engineRev = "e1ed19844b5e0436e2ff2e6d9de2ab76db2a2daa";
+      engineRev = "2bb0aa62247c4e0d9f7427ab5e04498fba081754";
       # A Go pseudo-version, as the releases are tagged: commit time in UTC, then 12 hex digits. The
       # templates take it from the engine only, so a commit to this project does not rebuild them.
       engineVersion = "v0.0.0-${engine.lastModifiedDate}-${builtins.substring 0 12 engine.rev}";
@@ -250,8 +249,7 @@
           '';
       mkWindowsTemplate = args: checkWindowsTemplate (mkWindowsTemplateBuild args);
 
-      # Planted control: single precision. The Wine feature check must refuse it.
-      windowsTemplate = mkWindowsTemplate { precision = "precision=single"; };
+      windowsTemplate = mkWindowsTemplate { };
 
       # A shell per toolchain, with the precision in SCONSFLAGS as build-containers sets it.
       mkShell =
@@ -267,8 +265,6 @@
     {
       packages.${system} = {
         windows-template-x86_64-double = windowsTemplate;
-        # Planted control: a change to the engine tree. The clean-tree check must refuse it.
-        control-windows-template-dirty-tree = mkWindowsTemplate { dirtyTree = true; };
         foundationdb-client = fdbClient;
 
       };

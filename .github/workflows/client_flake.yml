@@ -47,7 +47,6 @@ jobs:
       matrix:
         output:
           - windows-template-x86_64-double
-          - control-windows-template-dirty-tree
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     permissions:
