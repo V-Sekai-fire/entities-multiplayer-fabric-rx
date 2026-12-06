@@ -276,6 +276,23 @@
             echo "${clientVersion}" > "$out/client-version.txt"
           '';
 
+      # The web template must hold the WebGPU driver and JSPI, which that driver needs. scons only warns
+      # about an option it does not know, and the web platform falls back to WebGL 2 by itself, so the
+      # linked godot.js is the evidence.
+      webTemplateMarkers = pkgs.writeShellScript "web-template-markers" ''
+        set -eu
+        js=$(mktemp)
+        ${pkgs.unzip}/bin/unzip -p "$1" godot.js > "$js"
+        missing=""
+        for marker in WebAssembly.Suspending WebAssembly.promising requestAdapter emwgpu; do
+          ${pkgs.gnugrep}/bin/grep -q "$marker" "$js" || missing="$missing $marker"
+        done
+        if [ -n "$missing" ]; then
+          echo "error: $1 lacks:$missing" >&2
+          exit 1
+        fi
+      '';
+
       # A shell per toolchain, with the precision in SCONSFLAGS as build-containers sets it.
       mkShell =
         packages: extra:
@@ -311,6 +328,23 @@
           fi
           echo "${engineVersion}" > "$out"
         '';
+
+        # Planted: a template whose godot.js has only WebGL 2 must be refused, and one with every
+        # marker must pass.
+        web-template-markers =
+          pkgs.runCommand "web-template-markers" { nativeBuildInputs = [ pkgs.zip ]; }
+            ''
+              echo 'canvas.getContext("webgl2")' > godot.js
+              zip -q webgl.zip godot.js
+              if ${webTemplateMarkers} webgl.zip; then
+                echo "error: a WebGL 2 template passed the WebGPU check" >&2
+                exit 1
+              fi
+              echo 'WebAssembly.Suspending WebAssembly.promising requestAdapter emwgpu' > godot.js
+              zip -q webgpu.zip godot.js
+              ${webTemplateMarkers} webgpu.zip
+              touch "$out"
+            '';
 
         # The client version must be a Go pseudo-version of a commit; a tree with changes fails here.
         client-version = pkgs.runCommand "client-version" { } ''

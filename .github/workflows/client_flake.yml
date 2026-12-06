@@ -1,4 +1,4 @@
-# Builds the game client's Windows 64-bit export template from flake.nix: the pinned entities-zone
+# Builds the game client's export templates (Windows 64-bit; web with WebGPU) from flake.nix: the pinned entities-zone
 # engine, double precision. Nothing here publishes a page or uploads to itch.io.
 #
 # FlakeHub Cache admits only runs on main. A pull request, merge-queue or dispatch run gets
@@ -72,6 +72,21 @@ jobs:
           fi
           git checkout README.md
 
+  web-template-markers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      id-token: write # authenticate to FlakeHub Cache via OIDC
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+      - uses: DeterminateSystems/flakehub-cache-action@208b5513a5ebfdf1a10edbd6024fab3b403b66da # v3.24.5
+        with:
+          diagnostic-endpoint: ""
+      - name: The web template check refuses a WebGL 2 template and passes a WebGPU one
+        run: nix build -L '.#checks.x86_64-linux.web-template-markers'
+
   template:
     name: template (${{ matrix.output }})
     strategy:
@@ -79,6 +94,7 @@ jobs:
       matrix:
         output:
           - windows-template-x86_64-double
+          - web-template-nothreads-double-webgpu
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     permissions:
