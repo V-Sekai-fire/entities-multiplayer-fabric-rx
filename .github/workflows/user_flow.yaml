@@ -1,7 +1,9 @@
 name: User flow
 
+# A push to a pull request's branch runs pull_request already; push runs only for main.
 on:
   push:
+    branches: [main]
   pull_request:
 
 concurrency:
