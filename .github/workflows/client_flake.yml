@@ -1,0 +1,73 @@
+# Builds the game client's Windows 64-bit export template from flake.nix: the pinned entities-zone
+# engine, double precision. Nothing here publishes a page or uploads to itch.io.
+#
+# FlakeHub Cache admits only runs on main. A pull request, merge-queue or dispatch run gets
+# 401 "User is not authorized for this resource." by design, and flakehub-cache-action falls back to
+# the GitHub Actions cache, so the job goes on.
+name: client flake
+
+on:
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - .github/workflows/client_flake.yml
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  engine-pin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      id-token: write # authenticate to FlakeHub Cache via OIDC
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+      - uses: DeterminateSystems/flakehub-cache-action@208b5513a5ebfdf1a10edbd6024fab3b403b66da # v3.24.5
+        with:
+          diagnostic-endpoint: ""
+      - name: The engine input is the pinned commit, and the commit of its v0.0.0- tag
+        run: nix build -L '.#checks.x86_64-linux.engine-pin'
+
+  template:
+    name: template (${{ matrix.output }})
+    strategy:
+      fail-fast: false
+      matrix:
+        output:
+          - windows-template-x86_64-double
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    permissions:
+      id-token: write # authenticate to FlakeHub Cache via OIDC
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Room for the toolchain and the build
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost && df -h /
+      - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+      - uses: DeterminateSystems/flakehub-cache-action@208b5513a5ebfdf1a10edbd6024fab3b403b66da # v3.24.5
+        with:
+          diagnostic-endpoint: ""
+      - name: Build
+        run: |
+          nix build -L '.#${{ matrix.output }}'
+          cat result/build-info.txt
+          mkdir -p out && cp -L result/* out/
+          sha256sum out/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.output }}
+          path: out/
+          if-no-files-found: error
