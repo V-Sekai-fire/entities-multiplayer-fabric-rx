@@ -40,6 +40,38 @@ jobs:
       - name: The engine input is the pinned commit, and the commit of its v0.0.0- tag
         run: nix build -L '.#checks.x86_64-linux.engine-pin'
 
+  client-version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      id-token: write # authenticate to FlakeHub Cache via OIDC
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+      - uses: DeterminateSystems/flakehub-cache-action@208b5513a5ebfdf1a10edbd6024fab3b403b66da # v3.24.5
+        with:
+          diagnostic-endpoint: ""
+      - name: The client version is the Go pseudo-version of the built commit
+        run: |
+          nix build -L '.#checks.x86_64-linux.client-version'
+          commit=$(git rev-parse HEAD)
+          expected="v0.0.0-$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S)-${commit:0:12}"
+          echo "client version: $(cat result), built commit: $commit"
+          if [ "$(cat result)" != "$expected" ]; then
+            echo "error: the client version is $(cat result), not $expected of the built commit" >&2
+            exit 1
+          fi
+      - name: A tree with changes gets no clean version
+        if: always()
+        run: |
+          echo "planted change" >> README.md
+          if nix build --no-link '.#checks.x86_64-linux.client-version'; then
+            echo "error: a tree with changes got a clean client version" >&2
+            exit 1
+          fi
+          git checkout README.md
+
   template:
     name: template (${{ matrix.output }})
     strategy:
@@ -66,8 +98,9 @@ jobs:
           cat result/build-info.txt
           mkdir -p out && cp -L result/* out/
           sha256sum out/*
+          echo "CLIENT_VERSION=$(cat out/client-version.txt)" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.output }}
+          name: ${{ matrix.output }}-${{ env.CLIENT_VERSION }}
           path: out/
           if-no-files-found: error
