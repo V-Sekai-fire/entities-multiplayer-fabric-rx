@@ -28,6 +28,16 @@
       # templates take it from the engine only, so a commit to this project does not rebuild them.
       engineVersion = "v0.0.0-${engine.lastModifiedDate}-${builtins.substring 0 12 engine.rev}";
 
+      # The client takes the same scheme from the fabric-rx commit being built. A tree with changes has
+      # no rev, so its version ends in -dirty, which checks.client-version refuses.
+      clientVersion =
+        if self ? rev then
+          "v0.0.0-${self.lastModifiedDate}-${builtins.substring 0 12 self.rev}"
+        else
+          "v0.0.0-${self.lastModifiedDate}-${
+            builtins.substring 0 12 (self.dirtyRev or "000000000000")
+          }-dirty";
+
       # As in build-containers, every scons call reads its precision from SCONSFLAGS.
       sconsPrecision = "precision=double";
 
@@ -251,6 +261,21 @@
 
       windowsTemplate = mkWindowsTemplate { };
 
+      # The template build depends on the engine only, so a client commit does not rebuild it. This
+      # links its files and records the client version beside them.
+      windowsTemplateRelease =
+        pkgs.runCommand "fabric-rx-windows-template-x86_64-double-${lib.removePrefix "v" clientVersion}"
+          { version = lib.removePrefix "v" clientVersion; }
+          ''
+            mkdir -p "$out"
+            for file in ${windowsTemplate}/*; do
+              ln -s "$file" "$out/$(basename "$file")"
+            done
+            rm "$out/build-info.txt"
+            { cat ${windowsTemplate}/build-info.txt; echo "client: ${clientVersion}"; } > "$out/build-info.txt"
+            echo "${clientVersion}" > "$out/client-version.txt"
+          '';
+
       # A shell per toolchain, with the precision in SCONSFLAGS as build-containers sets it.
       mkShell =
         packages: extra:
@@ -264,7 +289,7 @@
     in
     {
       packages.${system} = {
-        windows-template-x86_64-double = windowsTemplate;
+        windows-template-x86_64-double = windowsTemplateRelease;
         foundationdb-client = fdbClient;
 
       };
@@ -285,6 +310,15 @@
             exit 1
           fi
           echo "${engineVersion}" > "$out"
+        '';
+
+        # The client version must be a Go pseudo-version of a commit; a tree with changes fails here.
+        client-version = pkgs.runCommand "client-version" { } ''
+          if ! echo "${clientVersion}" | grep -qxE 'v0\.0\.0-[0-9]{14}-[0-9a-f]{12}'; then
+            echo "error: the client version ${clientVersion} is not a Go pseudo-version of a commit" >&2
+            exit 1
+          fi
+          echo "${clientVersion}" > "$out"
         '';
       };
 

@@ -8,7 +8,7 @@ FILEPATH='./example/' #Folder with files to release.
                       #Example: game_0.0.1_windows_latest.exe
 
 INPUT_ITCHIO_PROJECT='example-project' #itch.io Project name
-INPUT_RELEASE_VERSION='0.0.1'
+INPUT_RELEASE_VERSION='v0.0.0-20261206032025-016065de0b05' # Go pseudo-version of the built commit
 
 docker run --rm --name itch-publish --workdir /github/workspace \
 -e "INPUT_API_KEY" -e INPUT_FILEPATH="releases" \
@@ -34,5 +34,5 @@ job-name:
           api_key: ${{ secrets.ITCH_IO_API_KEY }}
           filepath: ${{ github.workspace }}/files_folder
           itchio_project: project_name
-          release_version: 0.0.1
+          release_version: v0.0.0-20261206032025-016065de0b05
 ```

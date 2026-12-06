@@ -27,6 +27,7 @@ jobs:
       TAG_PUSH: ${{ steps.setenv.outputs.TAG_PUSH }}
       PRERELEASE: ${{ steps.setenv.outputs.PRERELEASE }}
       GIT_TAG: ${{ steps.setenv.outputs.GIT_TAG }}
+      CLIENT_VERSION: ${{ steps.setenv.outputs.CLIENT_VERSION }}
       ITCH_IO_PUBLISH: ${{ steps.setenv.outputs.ITCH_IO_PUBLISH }}
       TAG_NAME: ${{ steps.tag.outputs.TAG_NAME }}
     steps:
@@ -56,7 +57,13 @@ jobs:
           GIT_TAG="$( git describe --tags --abbrev=0 )"
           GIT_TAG=${GIT_TAG:=0.0.1}
 
+          # The itch.io version is the Go pseudo-version of the commit, as the entities-zone tags are:
+          # commit time in UTC, then 12 hex digits.
+          COMMIT="$( git rev-parse HEAD )"
+          CLIENT_VERSION="v0.0.0-$( TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S )-${COMMIT:0:12}"
+
           echo "TAG_PUSH=${TAG_PUSH}" >> $GITHUB_OUTPUT
+          echo "CLIENT_VERSION=${CLIENT_VERSION}" >> $GITHUB_OUTPUT
           echo "PRERELEASE=${PRERELEASE}" >> $GITHUB_OUTPUT
           echo "GIT_TAG=${GIT_TAG}" >> $GITHUB_OUTPUT
 
@@ -156,4 +163,4 @@ jobs:
           api_key: ${{ secrets.ITCH_IO_API_KEY }}
           filepath: v-sekai-release
           itchio_project: projectname
-          release_version: ${{ needs.build.outputs.GIT_TAG }}
+          release_version: ${{ needs.build.outputs.CLIENT_VERSION }}
