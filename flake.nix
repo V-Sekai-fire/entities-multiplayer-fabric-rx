@@ -30,9 +30,13 @@
 
       # The client takes the same scheme from the fabric-rx commit being built. A tree with changes has
       # no rev, so its version ends in -dirty, which checks.client-version refuses.
-      # Planted control: the engine's commit, and no -dirty for a tree with changes. The client-version
-      # job must refuse both.
-      clientVersion = "v0.0.0-${self.lastModifiedDate}-${builtins.substring 0 12 engine.rev}";
+      clientVersion =
+        if self ? rev then
+          "v0.0.0-${self.lastModifiedDate}-${builtins.substring 0 12 self.rev}"
+        else
+          "v0.0.0-${self.lastModifiedDate}-${
+            builtins.substring 0 12 (self.dirtyRev or "000000000000")
+          }-dirty";
 
       # As in build-containers, every scons call reads its precision from SCONSFLAGS.
       sconsPrecision = "precision=double";
