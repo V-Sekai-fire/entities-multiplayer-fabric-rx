@@ -301,6 +301,9 @@
             # added only when a step needs it.
             "modules_enabled_by_default=no"
             "module_sandbox_enabled=yes"
+            # The WebGPU renderer compiles shaders GLSL to SPIR-V with glslang at run time, then to WGSL
+            # with tint, so it renders nothing without this module.
+            "module_glslang_enabled=yes"
           ];
         in
         mkEngineBuild {
