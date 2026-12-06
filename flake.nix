@@ -297,6 +297,10 @@
             "threads=no"
             "production=yes"
             "webgpu=yes"
+            # The fewest components to start with: the WebGPU renderer and godot-sandbox. A module is
+            # added only when a step needs it.
+            "modules_enabled_by_default=no"
+            "module_sandbox_enabled=yes"
           ];
         in
         mkEngineBuild {
