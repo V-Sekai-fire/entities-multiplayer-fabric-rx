@@ -335,9 +335,9 @@
           '';
         };
 
-      # The web template must hold the WebGPU driver and JSPI, which that driver needs. scons only warns
-      # about an option it does not know, and the web platform falls back to WebGL 2 by itself, so the
-      # linked godot.js is the evidence.
+      # The web template must hold the WebGPU driver, JSPI (which that driver needs) and godot-sandbox.
+      # scons only warns about an option it does not know, and the web platform falls back to WebGL 2 by
+      # itself, so the linked godot.js is the evidence, and godot.wasm holds the ELFScript class name.
       webTemplateMarkers = pkgs.writeShellScript "web-template-markers" ''
         set -eu
         js=$(mktemp)
@@ -346,6 +346,7 @@
         for marker in WebAssembly.Suspending WebAssembly.promising requestAdapter emwgpu; do
           ${pkgs.gnugrep}/bin/grep -q "$marker" "$js" || missing="$missing $marker"
         done
+        ${pkgs.unzip}/bin/unzip -p "$1" godot.wasm | ${pkgs.gnugrep}/bin/grep -aq ELFScript || missing="$missing sandbox(ELFScript)"
         if [ -n "$missing" ]; then
           echo "error: $1 lacks:$missing" >&2
           exit 1
@@ -389,19 +390,27 @@
           echo "${engineVersion}" > "$out"
         '';
 
-        # Planted: a template whose godot.js has only WebGL 2 must be refused, and one with every
+        # Planted: a template with only WebGL 2, or without godot-sandbox, must be refused; one with every
         # marker must pass.
         web-template-markers =
           pkgs.runCommand "web-template-markers" { nativeBuildInputs = [ pkgs.zip ]; }
             ''
               echo 'canvas.getContext("webgl2")' > godot.js
-              zip -q webgl.zip godot.js
+              echo 'ELFScript' > godot.wasm
+              zip -q webgl.zip godot.js godot.wasm
               if ${webTemplateMarkers} webgl.zip; then
                 echo "error: a WebGL 2 template passed the WebGPU check" >&2
                 exit 1
               fi
               echo 'WebAssembly.Suspending WebAssembly.promising requestAdapter emwgpu' > godot.js
-              zip -q webgpu.zip godot.js
+              echo 'no sandbox' > godot.wasm
+              zip -q nosandbox.zip godot.js godot.wasm
+              if ${webTemplateMarkers} nosandbox.zip; then
+                echo "error: a template without godot-sandbox passed the check" >&2
+                exit 1
+              fi
+              echo 'ELFScript' > godot.wasm
+              zip -q webgpu.zip godot.js godot.wasm
               ${webTemplateMarkers} webgpu.zip
               touch "$out"
             '';
