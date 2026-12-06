@@ -94,7 +94,9 @@
             version = lib.removePrefix "v" engineVersion;
             src = engine;
             nativeBuildInputs = sconsTools ++ nativeBuildInputs;
-            env.SCONSFLAGS = precision;
+            env = (args.env or { }) // {
+              SCONSFLAGS = precision;
+            };
 
             enableParallelBuilding = true;
             dontStrip = true;
@@ -159,6 +161,10 @@
           pname = "godot-windows-template-x86_64";
           stdenv = mingw.stdenv;
           inherit sconsFlags precision dirtyTree;
+          # modules/llm (llama.cpp with Vulkan) compiles its shaders with glslc during the build.
+          nativeBuildInputs = [ pkgs.shaderc ];
+          # The module reads GLSLC while SCons reads its scripts, before the compiler environment is cleaned.
+          env.GLSLC = "${pkgs.shaderc.bin}/bin/glslc";
           depsBuildBuild = [ pkgs.stdenv.cc ];
           buildInputs = [ mingw.windows.pthreads ];
           preBuild = ''
