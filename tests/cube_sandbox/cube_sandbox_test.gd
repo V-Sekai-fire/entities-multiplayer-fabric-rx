@@ -169,6 +169,13 @@ func _check_config(p_config: Script) -> void:
 			'{"serverCertificateHashes":[{"algorithm":"sha-256","value":"q83vEjRWeJA"},{"algorithm":"sha-256"}]}')
 	_expect(hashes == PackedStringArray(["q83vEjRWeJA"]), "config: discovery hashes %s" % hashes)
 	_expect(p_config.certificate_hashes_from_discovery("not json").is_empty(), "config: bad discovery json")
+	# A desktop build has no page: the publish writes the host into this project setting at export.
+	ProjectSettings.set_setting("hidama/server_host", "desk.test")
+	var desktop: Dictionary = p_config.from_page()
+	_expect(desktop.url == "https://desk.test/zone", "config: desktop host setting not read, url %s" % desktop.url)
+	_expect(desktop.discovery_url == "https://desk.test/cert-hash", "config: desktop host has no /cert-hash url")
+	ProjectSettings.set_setting("hidama/server_host", "")
+	_expect(p_config.from_page().url.is_empty(), "config: a desktop build with no host setting has a server")
 
 
 # Desktop and VR keep the V-Sekai main scene; only the web feature opens the cube sandbox.

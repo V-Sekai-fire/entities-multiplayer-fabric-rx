@@ -1,0 +1,44 @@
+name: cube sandbox
+
+# The cube sandbox, tested headless on the double-precision editor of the pinned engine release: the
+# decoder against the wire's golden vectors, the server configuration, and the scene draws the cubes.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  ENGINE_RELEASE: v0.0.0-20261113200510-2bb0aa62247c
+  GODOT_BIN: godot.linuxbsd.editor.double.x86_64
+  # contract-entity-packet holds the wire's golden vectors; the test reads them, never a copy.
+  GOLDEN_COMMIT: 7fa164b66cc9d3f4d74eae7554e50069a57a02f2
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: The double-precision editor of the engine release
+        run: bash .github/scripts/cube_sandbox_editor.sh
+      - name: The golden vectors at the pinned contract commit
+        run: |
+          mkdir -p "$RUNNER_TEMP/golden" && cd "$RUNNER_TEMP/golden"
+          base="https://raw.githubusercontent.com/V-Sekai-fire/contract-entity-packet/$GOLDEN_COMMIT"
+          for file in packet_golden_full.csv prop_payload_golden.csv heartbeat_golden.csv; do
+            curl -sSfL -O "$base/$file"
+          done
+      - name: Import
+        run: '"$GODOT" --headless --path . --import'
+      - name: Decoder against the golden vectors, the configuration, and the scene draws sixteen cubes
+        run: timeout 600 "$GODOT" --headless --path . --script res://tests/cube_sandbox/cube_sandbox_test.gd -- --golden="$RUNNER_TEMP/golden"
