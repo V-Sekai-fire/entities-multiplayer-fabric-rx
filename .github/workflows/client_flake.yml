@@ -1,5 +1,5 @@
-# Builds the game client's export templates from flake.nix: the pinned entities-zone engine, double
-# precision, for Windows 64-bit and the web. Nothing here publishes a page.
+# Builds the game client's Windows 64-bit export template from flake.nix: the pinned entities-zone
+# engine, double precision. Nothing here publishes a page or uploads to itch.io.
 #
 # FlakeHub Cache admits only runs on main. A pull request, merge-queue or dispatch run gets
 # 401 "User is not authorized for this resource." by design, and flakehub-cache-action falls back to
